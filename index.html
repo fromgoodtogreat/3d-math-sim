@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>展開図マスター｜中学受験 立体図形ラボ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Firebase SDK v8 Compat -->
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+  <style>
+    html, body { height: 100dvh; margin: 0; font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif; }
+    .app-shell { min-height: 100dvh; display: flex; flex-direction: column; }
+    .ruby-off rt { display: none; }
+    .choice-btn { transition: transform 0.08s ease, background-color 0.15s ease; touch-action: manipulation; }
+    .choice-btn:active { transform: scale(0.97); }
+    @media (max-height: 700px) {
+      .compact-pad { padding-top: 0.4rem !important; padding-bottom: 0.4rem !important; }
+      .compact-btn { padding-top: 0.5rem !important; padding-bottom: 0.5rem !important; font-size: 0.95rem !important; }
+    }
+    #confetti-canvas { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800">
+  <canvas id="confetti-canvas"></canvas>
+
+  <div id="app" class="app-shell max-w-3xl mx-auto bg-white shadow-sm">
+    <!-- Header -->
+    <header class="bg-slate-800 text-white px-4 py-2.5 flex items-center justify-between sticky top-0 z-30">
+      <div class="flex items-center gap-2 cursor-pointer" onclick="showView('home')">
+        <span class="text-xl">🧊</span>
+        <div>
+          <h1 class="font-bold text-base leading-tight"><ruby>展開図<rt>てんかいず</rt></ruby>マスター</h1>
+          <p class="text-[11px] text-slate-300"><ruby>立方体<rt>りっぽうたい</rt></ruby>・<ruby>直方体<rt>ちょくほうたい</rt></ruby>・<ruby>円柱<rt>えんちゅう</rt></ruby>・<ruby>円錐<rt>えんすい</rt></ruby></p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="btn-ruby" onclick="toggleRuby()" class="text-xs bg-slate-700 hover:bg-slate-600 px-2.5 py-1.5 rounded-lg font-medium">ルビ:ON</button>
+        <button id="btn-sound" onclick="toggleSound()" class="text-xs bg-slate-700 hover:bg-slate-600 px-2.5 py-1.5 rounded-lg">🔊</button>
+        <button onclick="openSyncModal()" class="text-xs bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1.5 rounded-lg font-medium">☁️ <ruby>同期<rt>どうき</rt></ruby></button>
+      </div>
+    </header>
+
+    <!-- Nav Tabs -->
+    <nav class="grid grid-cols-3 border-b border-slate-200 bg-slate-100 text-sm font-bold">
+      <button onclick="showView('home')" id="nav-home" class="py-2.5 text-indigo-700 border-b-2 border-indigo-600 bg-white">📝 クイズ</button>
+      <button onclick="showView('sim')" id="nav-sim" class="py-2.5 text-slate-600">🔬 3Dじっけん</button>
+      <button onclick="showView('book')" id="nav-book" class="py-2.5 text-slate-600">💎 <ruby>結晶<rt>けっしょう</rt></ruby>ずかん</button>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="flex-1 p-4 compact-pad">
+      <!-- HOME VIEW -->
+      <section id="view-home" class="space-y-4">
+        <div class="bg-indigo-50 border border-indigo-100 rounded-xl p-3.5 flex items-center justify-between">
+          <div>
+            <p class="text-xs text-indigo-700 font-bold"><ruby>現在<rt>げんざい</rt></ruby>のコレクション</p>
+            <p class="text-lg font-bold text-slate-800"><span id="stat-collected">0</span> / 12 <ruby>種類<rt>しゅるい</rt></ruby>　<span class="text-sm font-normal text-slate-600">クリア <span id="stat-clears">0</span><ruby>回<rt>かい</rt></ruby></span></p>
+          </div>
+          <button onclick="startWeakQuiz()" id="btn-weak-mode" class="bg-amber-500 hover:bg-amber-600 disabled:bg-slate-300 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-sm">
+            🔥 にがて<ruby>復習<rt>ふくしゅう</rt></ruby> (<span id="stat-weak">0</span>)
+          </button>
+        </div>
+
+        <div class="grid gap-3" id="level-list"></div>
+      </section>
+
+      <!-- SIMULATOR VIEW -->
+      <section id="view-sim" class="hidden space-y-3">
+        <div class="flex flex-wrap gap-1.5" id="sim-shape-btns"></div>
+        <div class="bg-slate-900 rounded-xl overflow-hidden relative select-none">
+          <canvas id="sim-canvas" class="w-full h-72 block cursor-grab active:cursor-grabbing"></canvas>
+          <div class="absolute top-2 left-2 bg-black/50 text-white text-xs px-2.5 py-1 rounded-full">ドラッグで<ruby>視点<rt>してん</rt></ruby>を<ruby>回転<rt>かいてん</rt></ruby></div>
+          <div id="sim-info" class="absolute bottom-2 left-2 right-2 bg-black/60 text-slate-100 text-xs px-3 py-1.5 rounded-lg"></div>
+        </div>
+        <div class="bg-slate-100 p-3.5 rounded-xl space-y-2.5">
+          <div class="flex items-center justify-between text-sm font-bold">
+            <span><ruby>展開図<rt>てんかいず</rt></ruby> (0%)</span>
+            <span id="fold-label" class="text-indigo-700">組み立て: 0%</span>
+            <span><ruby>立体<rt>りったい</rt></ruby> (100%)</span>
+          </div>
+          <input type="range" id="fold-slider" min="0" max="100" value="0" class="w-full accent-indigo-600 h-2 bg-slate-300 rounded-lg cursor-pointer">
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="animateFold(1)" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 rounded-lg text-sm">▶ 組み立てる</button>
+            <button onclick="animateFold(0)" class="bg-slate-600 hover:bg-slate-700 text-white font-bold py-2 rounded-lg text-sm">◀ ひらく</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- QUIZ VIEW -->
+      <section id="view-quiz" class="hidden space-y-3">
+        <div class="flex items-center justify-between text-xs font-bold text-slate-600">
+          <button onclick="showView('home')" class="text-slate-500 hover:text-slate-800">← もどる</button>
+          <span id="quiz-title" class="text-indigo-700"></span>
+          <span id="quiz-progress">1 / 10</span>
+        </div>
+        <div class="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+          <div id="quiz-bar" class="bg-indigo-600 h-full transition-all duration-300" style="width:10%"></div>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5 space-y-3 shadow-sm">
+          <p id="quiz-question" class="font-bold text-base leading-relaxed"></p>
+          <div id="quiz-visual" class="flex justify-center items-center min-h-[170px] bg-slate-50 rounded-lg p-2"></div>
+          <div class="flex justify-between items-center">
+            <button onclick="showHint()" id="btn-hint" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg font-bold">💡 ヒントをみる</button>
+            <span id="quiz-timer" class="text-xs font-mono text-slate-500">0.0s</span>
+          </div>
+          <div id="hint-box" class="hidden text-xs bg-amber-50 text-amber-900 p-2.5 rounded-lg border border-amber-200"></div>
+        </div>
+
+        <div id="quiz-choices" class="grid grid-cols-2 gap-2.5"></div>
+      </section>
+
+      <!-- RESULT VIEW -->
+      <section id="view-result" class="hidden space-y-4 text-center py-2">
+        <div id="result-banner" class="hidden bg-amber-100 border border-amber-300 text-amber-900 font-bold py-2 px-4 rounded-xl text-sm">🎉 自己ベスト / ノーミス達成！レア結晶の確率アップ！</div>
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-2">
+          <p class="text-sm font-bold text-slate-500" id="res-level-name"></p>
+          <p class="text-4xl font-extrabold text-indigo-700"><span id="res-score">0</span> <span class="text-lg text-slate-500">/ <span id="res-total">10</span>問</span></p>
+          <p class="text-sm text-slate-600">タイム: <span id="res-time" class="font-bold">0.0</span>秒</p>
+        </div>
+
+        <div id="reward-card" class="bg-gradient-to-br from-indigo-50 to-slate-100 border border-indigo-200 rounded-2xl p-4 space-y-2">
+          <p class="text-xs font-bold text-indigo-600">✨ クリア<ruby>報酬<rt>ほうしゅう</rt></ruby>をゲット！</p>
+          <div id="reward-svg" class="flex justify-center"></div>
+          <p id="reward-name" class="font-bold text-base"></p>
+          <p id="reward-trivia" class="text-xs text-slate-600 leading-relaxed"></p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button onclick="retryQuiz()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl">もういちど</button>
+          <button onclick="showView('home')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold py-3 rounded-xl">ホームへ</button>
+        </div>
+      </section>
+
+      <!-- BOOK VIEW -->
+      <section id="view-book" class="hidden space-y-3">
+        <p class="text-xs text-slate-600">クイズをクリアすると<ruby>多面体<rt>ためんたい</rt></ruby>や<ruby>結晶<rt>けっしょう</rt></ruby>カードが<ruby>集<rt>あつ</rt></ruby>まります。ノーミスでレア<ruby>出現率<rt>しゅつげんりつ</rt></ruby>アップ！</p>
+        <div id="book-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Explanation Modal -->
+  <div id="modal-explain" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 shadow-xl">
+      <div id="exp-badge" class="text-lg font-extrabold"></div>
+      <p id="exp-text" class="text-sm text-slate-700 leading-relaxed"></p>
+      <button onclick="nextQuestion()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl">つぎへ →</button>
+    </div>
+  </div>
+
+  <!-- Firebase Sync Modal -->
+  <div id="modal-sync" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 shadow-xl">
+      <div class="flex justify-between items-center">
+        <h3 class="font-bold text-base">☁️ ひみつのあいことば<ruby>同期<rt>どうき</rt></ruby></h3>
+        <button onclick="closeSyncModal()" class="text-slate-400 hover:text-slate-700 text-xl">✕</button>
+      </div>
+      <p class="text-xs text-slate-600">同じあいことばを入力すると、スマホ・タブレット・PCで記録とずかんを同期できます。</p>
+      <input id="sync-passphrase" type="text" placeholder="例: tenkai2026" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="syncCloud()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-lg text-sm">同期する</button>
+        <button onclick="closeSyncModal()" class="bg-slate-200 text-slate-700 font-bold py-2.5 rounded-lg text-sm">とじる</button>
+      </div>
+      <p id="sync-status" class="text-xs text-slate-500"></p>
+    </div>
+  </div>
+
+<script>
+// ========================
+// 1. Firebase Config (差し替え箇所)
+// ========================
+const firebaseConfig = {
+  apiKey: "", // ここにFirebaseのapiKeyを設定
+  authDomain: "",
+  projectId: ""
+};
+let db = null;
+if (firebaseConfig.apiKey && firebaseConfig.projectId) {
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.firestore();
+}
+
+// ========================
+// 2. State & Storage
+// ========================
+const STORAGE_KEY = 'tenkaizu_master_v1';
+let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') || {
+  best: {}, clears: 0, collected: {}, weak: [], ruby: true, sound: true, passphrase: ''
+};
+function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+
+// ========================
+// 3. Web Audio API SFX
+// ========================
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+function playTone(freq, dur = 0.12, type = 'sine', vol = 0.15) {
+  if (!state.sound) return;
+  if (!audioCtx) audioCtx = new AudioCtx();
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime + dur);
+}
+const sfx = {
+  tap: () => playTone(520, 0.05, 'triangle', 0.08),
+  ok: () => { playTone(660, 0.1); setTimeout(() => playTone(880, 0.18), 90); },
+  ng: () => { playTone(220, 0.18, 'sawtooth', 0.1); setTimeout(() => playTone(180, 0.22, 'sawtooth', 0.1), 140); },
+  win: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => playTone(f, 0.22), i * 100))
+};
+
+// ========================
+// 4. Master Data: Crystals (12種)
+// ========================
+const CRYSTALS = [
+  { id: 'c1', name: '岩塩（正六面体）', rarity: 'N', color: '#38bdf8', shape: 'cube', trivia: '食塩の結晶はきれいな立方体（正六面体）になります。' },
+  { id: 'c2', name: '水晶（六角柱）', rarity: 'N', color: '#a855f7', shape: 'prism', trivia: '石英が成長すると、先がとがった六角柱の形になります。' },
+  { id: 'c3', name: '蛍石（正八面体）', rarity: 'N', color: '#10b981', shape: 'octa', trivia: '正三角形が8枚集まった正八面体にきれいに割れます。' },
+  { id: 'c4', name: '玄武岩（円柱・柱状節理）', rarity: 'N', color: '#64748b', shape: 'cyl', trivia: 'マグマが冷えて固まるとき、柱のような割れ目ができます。' },
+  { id: 'c5', name: '富士山（円錐）', rarity: 'N', color: '#3b82f6', shape: 'cone', trivia: '溶岩が何層も積み重なって、美しい円錐形を作りました。' },
+  { id: 'c6', name: 'ピラミッド（正四角錐）', rarity: 'R', color: '#f59e0b', shape: 'pyra', trivia: '底面が正方形、側面が4つの二等辺三角形でできています。' },
+  { id: 'c7', name: 'ダイヤモンド（正四面体構造）', rarity: 'R', color: '#06b6d4', shape: 'tetra', trivia: '炭素原子が正四面体のように強く結びついているため非常に硬いです。' },
+  { id: 'c8', name: '黄鉄鉱（正十二面体）', rarity: 'R', color: '#eab308', shape: 'dodeca', trivia: '自然界で正五角形が12枚集まった結晶を作る珍しい鉱物です。' },
+  { id: 'c9', name: 'フラーレン（サッカーボール型）', rarity: 'SR', color: '#ec4899', shape: 'ball', trivia: '五角形12枚と六角形20枚でできた切頂二十面体です。' },
+  { id: 'c10', name: '正二十面体クリスタル', rarity: 'SR', color: '#6366f1', shape: 'octa', trivia: '正三角形20枚で構成される、正多面体の中で最も面が多い立体です。' },
+  { id: 'c11', name: 'ビスマス結晶（階段状）', rarity: 'SR', color: '#14b8a6', shape: 'cube', trivia: '金属のビスマスを溶かして冷やすと、虹色の階段状の立方体ができます。' },
+  { id: 'c12', name: '雪の結晶（六角樹枝状）', rarity: 'SSR', color: '#0ea5e9', shape: 'prism', trivia: '水分子の結びつき方により、必ず6回対称の美しい形になります。' }
+];
+
+function crystalSVG(c, size = 64) {
+  const col = c.color;
+  const shapes = {
+    cube: `<polygon points="32,8 54,20 32,32 10,20" fill="${col}" opacity="0.7"/><polygon points="10,20 32,32 32,56 10,44" fill="${col}"/><polygon points="54,20 32,32 32,56 54,44" fill="${col}" opacity="0.85"/>`,
+    prism: `<polygon points="32,6 50,18 50,48 32,58 14,48 14,18" fill="${col}" opacity="0.85"/><polyline points="14,18 32,26 50,18" fill="none" stroke="#fff" stroke-width="2"/><line x1="32" y1="26" x2="32" y2="58" stroke="#fff" stroke-width="2"/>`,
+    octa: `<polygon points="32,6 54,32 32,58 10,32" fill="${col}" opacity="0.85"/><polyline points="10,32 32,38 54,32" fill="none" stroke="#fff" stroke-width="2"/><line x1="32" y1="6" x2="32" y2="58" stroke="#fff" stroke-width="1.5"/>`,
+    cyl: `<ellipse cx="32" cy="14" rx="18" ry="7" fill="${col}" opacity="0.65"/><path d="M14,14 L14,48 A18,7 0 0,0 50,48 L50,14 Z" fill="${col}" opacity="0.9"/>`,
+    cone: `<path d="M32,8 L52,48 A20,7 0 0,1 12,48 Z" fill="${col}" opacity="0.9"/><ellipse cx="32" cy="48" rx="20" ry="7" fill="${col}" opacity="0.5"/>`,
+    pyra: `<polygon points="32,8 54,48 32,56 10,48" fill="${col}" opacity="0.85"/><line x1="32" y1="8" x2="32" y2="56" stroke="#fff" stroke-width="2"/>`,
+    tetra: `<polygon points="32,8 54,50 10,50" fill="${col}" opacity="0.85"/><line x1="32" y1="8" x2="36" y2="50" stroke="#fff" stroke-width="2"/>`,
+    dodeca: `<polygon points="32,6 54,22 46,52 18,52 10,22" fill="${col}" opacity="0.85"/><polygon points="32,18 44,28 39,42 25,42 20,28" fill="none" stroke="#fff" stroke-width="2"/>`,
+    ball: `<circle cx="32" cy="32" r="24" fill="${col}" opacity="0.85"/><polygon points="32,18 43,26 39,39 25,39 21,26" fill="#fff" opacity="0.9"/>`
+  };
+  return `<svg width="${size}" height="${size}" viewBox="0 0 64 64">${shapes[c.shape] || shapes.cube}</svg>`;
+}
+
+// ========================
+// 5. Levels & Question Generators
+// ========================
+const LEVELS = [
+  { id: 'lv1', title: 'Lv.1 立方体の展開図（全11種）', desc: '組み立てて立方体になる・ならないを瞬時に見抜こう', tag: '空間把握' },
+  { id: 'lv2', title: 'Lv.2 向かい合う面と重なる点', desc: '立方体・直方体の平行な面や重なる頂点を当てよう', tag: '立方体・直方体' },
+  { id: 'lv3', title: 'Lv.3 直方体・円柱の長さと体積', desc: 'くっつく辺の長さや、円柱の側面の横の長さを求めよう', tag: '直方体・円柱' },
+  { id: 'lv4', title: 'Lv.4 円錐の中心角・サイコロ応用', desc: 'おうぎ形の中心角（母線と半径）やサイコロの目を推理！', tag: '円錐・入試応用' }
+];
+
+// 立方体になる11種 (座標配列 [x, y])
+const VALID_CUBE_NETS = [
+  [[1,0],[0,1],[1,1],[2,1],[3,1],[1,2]], // 1-4-1 十字
+  [[0,0],[0,1],[1,1],[2,1],[3,1],[0,2]], // 1-4-1 端
+  [[0,0],[0,1],[1,1],[2,1],[3,1],[1,2]],
+  [[0,0],[0,1],[1,1],[2,1],[3,1],[2,2]],
+  [[0,0],[0,1],[1,1],[2,1],[3,1],[3,2]],
+  [[1,0],[0,1],[1,1],[2,1],[3,1],[2,2]],
+  [[0,0],[1,0],[1,1],[2,1],[3,1],[1,2]], // 2-3-1
+  [[0,0],[1,0],[1,1],[2,1],[3,1],[2,2]],
+  [[0,0],[1,0],[1,1],[2,1],[3,1],[3,2]],
+  [[0,0],[1,0],[1,1],[2,1],[2,2],[3,2]], // 2-2-2 階段
+  [[0,0],[1,0],[2,0],[2,1],[3,1],[4,1]]  // 3-3
+];
+// 立方体にならないダミー10種
+const INVALID_CUBE_NETS = [
+  [[0,0],[1,0],[0,1],[1,1],[2,1],[3,1]], // 2x2田の字
+  [[0,0],[1,0],[2,0],[3,0],[4,0],[2,1]], // 5連
+  [[0,0],[1,0],[0,1],[1,1],[1,2],[2,2]], // 田の字
+  [[0,0],[0,1],[1,1],[2,1],[3,1],[3,0]], // 片側に2つ
+  [[1,0],[2,0],[0,1],[1,1],[2,1],[3,1]], // 片側に2つ隣接
+  [[0,0],[1,0],[2,0],[0,1],[1,1],[2,1]], // 2x3長方形
+  [[0,0],[1,0],[2,0],[2,1],[1,2],[2,2]], // U字で重なる
+  [[0,0],[0,1],[1,1],[2,1],[2,0],[2,2]], // コの字
+  [[1,0],[0,1],[1,1],[2,1],[0,2],[1,2]], // 2x2含む
+  [[0,0],[1,0],[2,0],[3,0],[0,1],[1,1]]  // 4-2
+];
+
+function transformNet(cells) {
+  const rot = Math.floor(Math.random() * 4);
+  const flip = Math.random() < 0.5;
+  let pts = cells.map(([x, y]) => {
+    let nx = x, ny = y;
+    for (let i = 0; i < rot; i++) [nx, ny] = [-ny, nx];
+    if (flip) nx = -nx;
+    return [nx, ny];
+  });
+  const minX = Math.min(...pts.map(p => p[0])), minY = Math.min(...pts.map(p => p[1]));
+  return pts.map(([x, y]) => [x - minX, y - minY]);
+}
+
+function renderGridSVG(cells, labels = {}, colors = {}) {
+  const maxX = Math.max(...cells.map(c => c[0])), maxY = Math.max(...cells.map(c => c[1]));
+  const s = 32, pad = 10, w = (maxX + 1) * s + pad * 2, h = (maxY + 1) * s + pad * 2;
+  let rects = cells.map(([x, y], i) => {
+    const fill = colors[i] || '#e0e7ff';
+    const lbl = labels[i] ? `<text x="${pad + x * s + s / 2}" y="${pad + y * s + s / 2 + 5}" text-anchor="middle" font-size="14" font-weight="bold" fill="#1e293b">${labels[i]}</text>` : '';
+    return `<rect x="${pad + x * s}" y="${pad + y * s}" width="${s}" height="${s}" fill="${fill}" stroke="#334155" stroke-width="2" rx="2"/>${lbl}`;
+  }).join('');
+  return `<svg width="${Math.min(260, w)}" height="${Math.min(160, h)}" viewBox="0 0 ${w} ${h}">${rects}</svg>`;
+}
+
+function shuffle(arr) { return [...arr].sort(() => Math.random() - 0.5); }
+
+function generateQuestion(levelId) {
+  if (levelId === 'lv1') {
+    const isValid = Math.random() < 0.5;
+    const base = isValid ? VALID_CUBE_NETS[Math.floor(Math.random() * VALID_CUBE_NETS.length)] : INVALID_CUBE_NETS[Math.floor(Math.random() * INVALID_CUBE_NETS.length)];
+    const cells = transformNet(base);
+    return {
+      key: `lv1_${isValid}_${JSON.stringify(base)}`,
+      levelId,
+      q: 'この<ruby>展開図<rt>てんかいず</rt></ruby>を組み立てると、きれいな<ruby>立方体<rt>りっぽうたい</rt></ruby>になる？',
+      svg: renderGridSVG(cells),
+      choices: shuffle(['なる', 'ならない']),
+      answer: isValid ? 'なる' : 'ならない',
+      hint: '「田の字（2×2）」や「同じ側に2枚出ている」「5枚ならび」は重なってしまい、立方体になりません。',
+      exp: isValid ? '正解！これは立方体になる全11種類の展開図の1つです。面が重ならずに6面すべて閉じます。' : 'これは組み立てると面が重なってしまうため、立方体になりません。'
+    };
+  }
+
+  if (levelId === 'lv2') {
+    // 立方体の向かい合う面（代表的な複数パターン＋回転反転）
+    const patterns = [
+      { cells: [[1,0],[0,1],[1,1],[2,1],[3,1],[1,2]], target: 0, opp: 5, reason: '1つ飛ばした面が向かい合います（上下のふた）。' },
+      { cells: [[1,0],[0,1],[1,1],[2,1],[3,1],[1,2]], target: 1, opp: 3, reason: '横に4枚並んだ面は、1つ飛ばし（2つ隣）が向かい合います。' },
+      { cells: [[0,0],[1,0],[1,1],[2,1],[2,2],[3,2]], target: 0, opp: 3, reason: '階段型（2-2-2）では、Z字の両端にあたる面が向かい合います。' },
+      { cells: [[0,0],[1,0],[1,1],[2,1],[2,2],[3,2]], target: 1, opp: 4, reason: '階段型では、縦に2つずれた面どうしが向かい合います。' },
+      { cells: [[0,0],[1,0],[2,0],[2,1],[3,1],[4,1]], target: 0, opp: 2, reason: '3枚並んだ両端は、1つ飛ばしで向かい合います。' },
+      { cells: [[0,0],[1,0],[2,0],[2,1],[3,1],[4,1]], target: 1, opp: 4, reason: '真ん中の面どうし（Z字型）が向かい合います。' }
+    ];
+    const p = patterns[Math.floor(Math.random() * patterns.length)];
+    const cells = transformNet(p.cells);
+    const kana = ['ア', 'イ', 'ウ', 'エ', 'オ'];
+    const labels = {}, colors = {};
+    let kIdx = 0, ansLabel = '';
+    cells.forEach((_, i) => {
+      if (i === p.target) { colors[i] = '#fca5a5'; labels[i] = '★'; }
+      else {
+        labels[i] = kana[kIdx];
+        if (i === p.opp) ansLabel = kana[kIdx];
+        kIdx++;
+      }
+    });
+    return {
+      key: `lv2_${patterns.indexOf(p)}`,
+      levelId,
+      q: '組み立てたとき、<span class="text-rose-600">★の面</span>と<ruby>向<rt>む</rt></ruby>かい<ruby>合<rt>あ</rt></ruby>う（<ruby>平行<rt>へいこう</rt></ruby>な）面はどれ？',
+      svg: renderGridSVG(cells, labels, colors),
+      choices: shuffle(['ア', 'イ', 'ウ', 'エ', 'オ']).slice(0, 4).includes(ansLabel) ? shuffle(['ア', 'イ', 'ウ', 'エ', 'オ'].filter(x => x === ansLabel || Math.random() < 0.75)).slice(0, 4) : shuffle([ansLabel, ...['ア', 'イ', 'ウ', 'エ', 'オ'].filter(x => x !== ansLabel).slice(0, 3)]),
+      answer: ansLabel,
+      hint: '★の面を「底（そこ）」にして、まわりの面を90度ずつ起こしていくと「ふた」になる面がわかります。',
+      exp: `正解は「${ansLabel}」です。${p.reason}`
+    };
+  }
+
+  if (levelId === 'lv3') {
+    if (Math.random() < 0.5) {
+      // 円柱の側面の横の長さ（円周率3.14）
+      const r = [2, 3, 4, 5, 6, 10][Math.floor(Math.random() * 6)];
+      const d = r * 2;
+      const ans = +(d * 3.14).toFixed(2);
+      const svg = `<svg width="240" height="150" viewBox="0 0 240 150">
+        <circle cx="80" cy="28" r="22" fill="#dbeafe" stroke="#1e40af" stroke-width="2"/>
+        <line x1="80" y1="28" x2="102" y2="28" stroke="#dc2626" stroke-width="2"/>
+        <text x="90" y="23" font-size="11" fill="#dc2626" font-weight="bold">${r}cm</text>
+        <rect x="40" y="52" width="160" height="46" fill="#e0e7ff" stroke="#1e40af" stroke-width="2"/>
+        <text x="120" y="80" text-anchor="middle" font-size="14" font-weight="bold" fill="#1e293b">横の長さ = ？cm</text>
+        <circle cx="80" cy="122" r="22" fill="#dbeafe" stroke="#1e40af" stroke-width="2"/>
+      </svg>`;
+      const wrongs = [+(r * 3.14).toFixed(2), +(r * r * 3.14).toFixed(2), +(d * 3).toFixed(2)].filter(x => x !== ans);
+      return {
+        key: `lv3_cyl_${r}`,
+        levelId,
+        q: `<ruby>底面<rt>ていめん</rt></ruby>の<ruby>半径<rt>はんけい</rt></ruby>が ${r}cm の<ruby>円柱<rt>えんちゅう</rt></ruby>の展開図です。<ruby>側面<rt>そくめん</rt></ruby>（長方形）の横の長さは何cm？（円周率は3.14）`,
+        svg,
+        choices: shuffle([`${ans}cm`, `${wrongs[0]}cm`, `${wrongs[1]}cm`, `${+(d * 3.14 + 3.14).toFixed(2)}cm`]),
+        answer: `${ans}cm`,
+        hint: '側面の横の長さは、底面の「円周（直径 × 3.14）」とぴったり同じになります。',
+        exp: `直径は ${r}×2 = ${d}cm なので、円周は ${d} × 3.14 = ${ans}cm です。`
+      };
+    } else {
+      // 直方体の体積（展開図から縦・横・高さを読み取る）
+      const a = [2, 3, 4][Math.floor(Math.random() * 3)];
+      const b = [3, 4, 5][Math.floor(Math.random() * 3)];
+      const c = [4, 5, 6][Math.floor(Math.random() * 3)];
+      const vol = a * b * c;
+      const svg = `<svg width="240" height="150" viewBox="0 0 240 150">
+        <rect x="70" y="15" width="50" height="35" fill="#fef3c7" stroke="#334155" stroke-width="2"/>
+        <rect x="20" y="50" width="50" height="50" fill="#e0e7ff" stroke="#334155" stroke-width="2"/>
+        <rect x="70" y="50" width="50" height="50" fill="#dbeafe" stroke="#334155" stroke-width="2"/>
+        <rect x="120" y="50" width="35" height="50" fill="#e0e7ff" stroke="#334155" stroke-width="2"/>
+        <rect x="155" y="50" width="50" height="50" fill="#dbeafe" stroke="#334155" stroke-width="2"/>
+        <rect x="70" y="100" width="50" height="35" fill="#fef3c7" stroke="#334155" stroke-width="2"/>
+        <text x="95" y="45" text-anchor="middle" font-size="11" font-weight="bold">${b}cm</text>
+        <text x="137" y="45" text-anchor="middle" font-size="11" font-weight="bold">${a}cm</text>
+        <text x="12" y="80" font-size="11" font-weight="bold">${c}cm</text>
+      </svg>`;
+      return {
+        key: `lv3_box_${a}_${b}_${c}`,
+        levelId,
+        q: `この<ruby>直方体<rt>ちょくほうたい</rt></ruby>の展開図を組み立てたときの<ruby>体積<rt>たいせき</rt></ruby>は何cm³？`,
+        svg,
+        choices: shuffle([`${vol}cm³`, `${a * b * 2 + b * c * 2}cm³`, `${vol + a * b}cm³`, `${a * b * c + 10}cm³`]),
+        answer: `${vol}cm³`,
+        hint: '直方体の体積は「たて × よこ × 高さ」です。展開図から3つの辺の長さを読み取りましょう。',
+        exp: `3辺の長さは ${a}cm、${b}cm、${c}cm なので、体積は ${a} × ${b} × ${c} = ${vol}cm³ です。`
+      };
+    }
+  }
+
+  // Lv.4 円錐の中心角 or サイコロの目
+  if (Math.random() < 0.6) {
+    const pairs = [[6, 2, 120], [8, 2, 90], [6, 3, 180], [9, 3, 120], [10, 2, 72], [12, 3, 90], [12, 4, 120], [10, 5, 180], [9, 6, 240]];
+    const [L, r, deg] = pairs[Math.floor(Math.random() * pairs.length)];
+    const svg = `<svg width="240" height="150" viewBox="0 0 240 150">
+      <path d="M120,20 L185,85 A90,90 0 0,1 55,85 Z" fill="#ede9fe" stroke="#4c1d95" stroke-width="2"/>
+      <text x="120" y="55" text-anchor="middle" font-size="13" font-weight="bold" fill="#4c1d95">？度</text>
+      <text x="165" y="48" font-size="11" font-weight="bold" fill="#334155">母線 ${L}cm</text>
+      <circle cx="120" cy="122" r="22" fill="#dbeafe" stroke="#1e40af" stroke-width="2"/>
+      <line x1="120" y1="122" x2="142" y2="122" stroke="#dc2626" stroke-width="2"/>
+      <text x="131" y="118" font-size="10" fill="#dc2626" font-weight="bold">${r}cm</text>
+    </svg>`;
+    const opts = shuffle([deg, 60, 90, 120, 150, 180, 210, 240].filter((v, i, a) => v !== deg && a.indexOf(v) === i)).slice(0, 3);
+    return {
+      key: `lv4_cone_${L}_${r}`,
+      levelId,
+      q: `<ruby>母線<rt>ぼせん</rt></ruby>が ${L}cm、<ruby>底面<rt>ていめん</rt></ruby>の半径が ${r}cm の<ruby>円錐<rt>えんすい</rt></ruby>の展開図です。側面のおうぎ形の<ruby>中心角<rt>ちゅうしんかく</rt></ruby>は何度？`,
+      svg,
+      choices: shuffle([`${deg}度`, ...opts.map(x => `${x}度`)]),
+      answer: `${deg}度`,
+      hint: '中学受験の超重要公式：「中心角 = 360度 × (底面の半径 ÷ 母線の長さ)」を使おう！',
+      exp: `360 × (${r} ÷ ${L}) = ${deg}度 です。おうぎ形の弧の長さと底面の円周が等しいことから導けます。`
+    };
+  } else {
+    // サイコロの目（向かい合う面の和＝7）
+    const n1 = Math.floor(Math.random() * 6) + 1;
+    const ans = 7 - n1;
+    const cells = transformNet([[1,0],[0,1],[1,1],[2,1],[3,1],[1,2]]);
+    const labels = { 0: n1, 5: '？' }, colors = { 0: '#fef08a', 5: '#fca5a5' };
+    const others = [1, 2, 3, 4, 5, 6].filter(x => x !== ans);
+    return {
+      key: `lv4_dice_${n1}`,
+      levelId,
+      q: '向かい合う面の目の和が「7」になるサイコロの展開図です。<span class="text-rose-600">？の目</span>はいくつ？',
+      svg: renderGridSVG(cells, labels, colors),
+      choices: shuffle([`${ans}`, ...shuffle(others).slice(0, 3).map(String)]),
+      answer: `${ans}`,
+      hint: '「？」の面と向かい合う面はどれでしょう？その数と足して7になる数が答えです。',
+      exp: `「？」の面と「${n1}」の面が向かい合うので、7 − ${n1} = ${ans} です。`
+    };
+  }
+}
+
+// ========================
+// 6. Quiz Engine
+// ========================
+let currentQuiz = null, timerInt = null;
+
+function startQuiz(levelId) {
+  sfx.tap();
+  const qs = Array.from({ length: 10 }, () => generateQuestion(levelId));
+  currentQuiz = { levelId, title: LEVELS.find(l => l.id === levelId).title, qs, idx: 0, score: 0, startTime: Date.now(), isWeak: false };
+  beginQuizUI();
+}
+
+function startWeakQuiz() {
+  if (!state.weak.length) return;
+  sfx.tap();
+  const qs = shuffle(state.weak).slice(0, 10).map(item => generateQuestion(item.levelId));
+  currentQuiz = { levelId: 'weak', title: '🔥 にがて復習モード', qs, idx: 0, score: 0, startTime: Date.now(), isWeak: true };
+  beginQuizUI();
+}
+
+function retryQuiz() {
+  if (currentQuiz.isWeak) startWeakQuiz();
+  else startQuiz(currentQuiz.levelId);
+}
+
+function beginQuizUI() {
+  showView('quiz');
+  document.getElementById('quiz-title').innerText = currentQuiz.title;
+  clearInterval(timerInt);
+  timerInt = setInterval(() => {
+    document.getElementById('quiz-timer').innerText = ((Date.now() - currentQuiz.startTime) / 1000).toFixed(1) + 's';
+  }, 100);
+  renderQuestion();
+}
+
+function renderQuestion() {
+  const q = currentQuiz.qs[currentQuiz.idx];
+  document.getElementById('quiz-progress').innerText = `${currentQuiz.idx + 1} / ${currentQuiz.qs.length}`;
+  document.getElementById('quiz-bar').style.width = `${((currentQuiz.idx + 1) / currentQuiz.qs.length) * 100}%`;
+  document.getElementById('quiz-question').innerHTML = q.q;
+  document.getElementById('quiz-visual').innerHTML = q.svg;
+  document.getElementById('hint-box').classList.add('hidden');
+  document.getElementById('hint-box').innerText = q.hint;
+
+  const chEl = document.getElementById('quiz-choices');
+  chEl.innerHTML = q.choices.map(c =>
+    `<button onclick="answerQuestion('${c}')" class="choice-btn compact-btn bg-white hover:bg-indigo-50 border-2 border-slate-200 hover:border-indigo-400 rounded-xl py-3.5 font-bold text-slate-800 shadow-sm">${c}</button>`
+  ).join('');
+}
+
+function showHint() {
+  sfx.tap();
+  document.getElementById('hint-box').classList.remove('hidden');
+}
+
+function answerQuestion(val) {
+  const q = currentQuiz.qs[currentQuiz.idx];
+  const isCorrect = val === q.answer;
+  if (isCorrect) {
+    currentQuiz.score++;
+    sfx.ok();
+    state.weak = state.weak.filter(w => w.levelId !== q.levelId || w.key !== q.key);
+  } else {
+    sfx.ng();
+    if (!state.weak.some(w => w.key === q.key)) state.weak.push({ key: q.key, levelId: q.levelId });
+  }
+  saveState();
+
+  document.getElementById('exp-badge').innerHTML = isCorrect
+    ? '<span class="text-emerald-600">⭕ せいかい！</span>'
+    : `<span class="text-rose-600">❌ ざんねん…（正解: ${q.answer}）</span>`;
+  document.getElementById('exp-text').innerText = q.exp;
+  document.getElementById('modal-explain').classList.remove('hidden');
+}
+
+function nextQuestion() {
+  document.getElementById('modal-explain').classList.add('hidden');
+  currentQuiz.idx++;
+  if (currentQuiz.idx >= currentQuiz.qs.length) finishQuiz();
+  else renderQuestion();
+}
+
+function finishQuiz() {
+  clearInterval(timerInt);
+  const elapsed = +((Date.now() - currentQuiz.startTime) / 1000).toFixed(1);
+  const isPerfect = currentQuiz.score === currentQuiz.qs.length;
+  let isNewBest = false;
+
+  if (!currentQuiz.isWeak) {
+    const prev = state.best[currentQuiz.levelId];
+    if (!prev || currentQuiz.score > prev.score || (currentQuiz.score === prev.score && elapsed < prev.time)) {
+      state.best[currentQuiz.levelId] = { score: currentQuiz.score, time: elapsed };
+      isNewBest = true;
+    }
+  }
+  state.clears++;
+
+  // レアリティ変動抽選
+  const roll = Math.random();
+  let pool = CRYSTALS;
+  if (isPerfect || isNewBest) {
+    pool = roll < 0.45 ? CRYSTALS.filter(c => c.rarity === 'SR' || c.rarity === 'SSR') : CRYSTALS.filter(c => c.rarity !== 'N');
+  }
+  const reward = pool[Math.floor(Math.random() * pool.length)];
+  state.collected[reward.id] = (state.collected[reward.id] || 0) + 1;
+  saveState();
+
+  showView('result');
+  document.getElementById('res-level-name').innerText = currentQuiz.title;
+  document.getElementById('res-score').innerText = currentQuiz.score;
+  document.getElementById('res-total').innerText = currentQuiz.qs.length;
+  document.getElementById('res-time').innerText = elapsed;
+  document.getElementById('reward-svg').innerHTML = crystalSVG(reward, 72);
+  document.getElementById('reward-name').innerText = `[${reward.rarity}] ${reward.name}`;
+  document.getElementById('reward-trivia').innerText = reward.trivia;
+
+  const banner = document.getElementById('result-banner');
+  if (isPerfect || isNewBest) {
+    banner.classList.remove('hidden');
+    sfx.win();
+    launchConfetti();
+  } else {
+    banner.classList.add('hidden');
+  }
+}
+
+// ========================
+// 7. 3D Folding Simulator (Canvas 2D Projection)
+// ========================
+const SIM_SHAPES = [
+  { id: 'cube', name: '立方体（十字）', info: '6つの正方形が90度ずつ折れて立方体になります。' },
+  { id: 'box', name: '直方体', info: '向かい合う3組の長方形が同じ大きさになります。' },
+  { id: 'cyl', name: '円柱', info: '側面の長方形が丸まって、上下の円とぴったり重なります。' },
+  { id: 'cone', name: '円錐', info: '側面のおうぎ形が丸まり、底面の円周とぴったり一致します。' }
+];
+let simState = { shape: 'cube', fold: 0, rotX: 0.55, rotY: 0.5, dragging: false, lx: 0, ly: 0 };
+
+function initSim() {
+  const btns = document.getElementById('sim-shape-btns');
+  btns.innerHTML = SIM_SHAPES.map(s =>
+    `<button onclick="selectSimShape('${s.id}')" id="sim-btn-${s.id}" class="text-xs font-bold px-3 py-1.5 rounded-lg border">${s.name}</button>`
+  ).join('');
+  const cv = document.getElementById('sim-canvas');
+  const start = (x, y) => { simState.dragging = true; simState.lx = x; simState.ly = y; };
+  const move = (x, y) => {
+    if (!simState.dragging) return;
+    simState.rotY += (x - simState.lx) * 0.01;
+    simState.rotX += (y - simState.ly) * 0.01;
+    simState.lx = x; simState.ly = y;
+    drawSim();
+  };
+  const end = () => { simState.dragging = false; };
+  cv.addEventListener('mousedown', e => start(e.clientX, e.clientY));
+  window.addEventListener('mousemove', e => move(e.clientX, e.clientY));
+  window.addEventListener('mouseup', end);
+  cv.addEventListener('touchstart', e => start(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+  cv.addEventListener('touchmove', e => move(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+  cv.addEventListener('touchend', end);
+
+  document.getElementById('fold-slider').addEventListener('input', e => {
+    simState.fold = e.target.value / 100;
+    document.getElementById('fold-label').innerText = `組み立て: ${e.target.value}%`;
+    drawSim();
+  });
+  selectSimShape('cube');
+}
+
+function selectSimShape(id) {
+  sfx.tap();
+  simState.shape = id;
+  SIM_SHAPES.forEach(s => {
+    const el = document.getElementById('sim-btn-' + s.id);
+    el.className = s.id === id
+      ? 'text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 text-white border border-indigo-600'
+      : 'text-xs font-bold px-3 py-1.5 rounded-lg bg-white text-slate-700 border border-slate-300';
+  });
+  document.getElementById('sim-info').innerText = SIM_SHAPES.find(s => s.id === id).info;
+  drawSim();
+}
+
+function animateFold(target) {
+  sfx.tap();
+  const start = simState.fold, t0 = performance.now(), dur = 700;
+  function step(now) {
+    const p = Math.min(1, (now - t0) / dur);
+    simState.fold = start + (target - start) * (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
+    const pct = Math.round(simState.fold * 100);
+    document.getElementById('fold-slider').value = pct;
+    document.getElementById('fold-label').innerText = `組み立て: ${pct}%`;
+    drawSim();
+    if (p < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+function rotPt([x, y, z], rx, ry) {
+  const cy = Math.cos(ry), sy = Math.sin(ry), cx = Math.cos(rx), sx = Math.sin(rx);
+  const x1 = x * cy - z * sy, z1 = x * sy + z * cy;
+  const y2 = y * cx - z1 * sx, z2 = y * sx + z1 * cx;
+  return [x1, y2, z2];
+}
+
+function drawSim() {
+  const cv = document.getElementById('sim-canvas');
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth || 320, h = cv.clientHeight || 288;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+
+  const f = simState.fold;
+  const ang = f * Math.PI / 2;
+  const polys = [];
+
+  const addFace = (pts, color) => {
+    const tpts = pts.map(p => rotPt(p, simState.rotX, simState.rotY));
+    const avgZ = tpts.reduce((s, p) => s + p[2], 0) / tpts.length;
+    polys.push({ pts: tpts, color, z: avgZ });
+  };
+
+  if (simState.shape === 'cube' || simState.shape === 'box') {
+    const sx = simState.shape === 'cube' ? 50 : 65;
+    const sy = 50;
+    const sz = simState.shape === 'cube' ? 50 : 38;
+    const hx = sx / 2, hy = sy / 2;
+    // 底面
+    addFace([[-hx, 0, -hy], [hx, 0, -hy], [hx, 0, hy], [-hx, 0, hy]], 'rgba(99,102,241,0.85)');
+    // 左面
+    const lx = -hx - sz * Math.cos(ang), ly = -sz * Math.sin(ang);
+    addFace([[-hx, 0, -hy], [-hx, 0, hy], [lx, ly, hy], [lx, ly, -hy]], 'rgba(56,189,248,0.8)');
+    // 右面
+    const rx = hx + sz * Math.cos(ang), ry = -sz * Math.sin(ang);
+    addFace([[hx, 0, -hy], [hx, 0, hy], [rx, ry, hy], [rx, ry, -hy]], 'rgba(56,189,248,0.8)');
+    // 奥面
+    const bz = -hy - sz * Math.cos(ang), by = -sz * Math.sin(ang);
+    addFace([[-hx, 0, -hy], [hx, 0, -hy], [hx, by, bz], [-hx, by, bz]], 'rgba(16,185,129,0.8)');
+    // 手前面
+    const fz = hy + sz * Math.cos(ang), fy = -sz * Math.sin(ang);
+    addFace([[-hx, 0, hy], [hx, 0, hy], [hx, fy, fz], [-hx, fy, fz]], 'rgba(16,185,129,0.8)');
+    // ふた（奥面からさらに90度折れる）
+    const tz = bz - sy * Math.cos(ang * 2), ty = by - sy * Math.sin(ang * 2);
+    addFace([[-hx, by, bz], [hx, by, bz], [hx, ty, tz], [-hx, ty, tz]], 'rgba(244,63,94,0.85)');
+  } else if (simState.shape === 'cyl') {
+    const r = 34, hCyl = 75, segs = 16, circ = 2 * Math.PI * r;
+    const totalTheta = Math.max(0.01, f * 2 * Math.PI);
+    const curR = circ / totalTheta;
+    for (let i = 0; i < segs; i++) {
+      const t1 = ((i / segs) - 0.5) * totalTheta, t2 = (((i + 1) / segs) - 0.5) * totalTheta;
+      const x1 = Math.sin(t1) * curR, z1 = (1 - Math.cos(t1)) * curR;
+      const x2 = Math.sin(t2) * curR, z2 = (1 - Math.cos(t2)) * curR;
+      addFace([[x1, -hCyl / 2, z1], [x2, -hCyl / 2, z2], [x2, hCyl / 2, z2], [x1, hCyl / 2, z1]], 'rgba(56,189,248,0.75)');
+    }
+    // 上下の円
+    const circlePts = (y0, dir) => {
+      const arr = [];
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const cx = Math.cos(a) * r, cz = Math.sin(a) * r + r;
+        const py = y0 + dir * cz * Math.cos(ang), pz = cz * Math.sin(ang);
+        arr.push([cx, py, pz]);
+      }
+      return arr;
+    };
+    addFace(circlePts(-hCyl / 2, -1), 'rgba(244,63,94,0.85)');
+    addFace(circlePts(hCyl / 2, 1), 'rgba(99,102,241,0.85)');
+  } else if (simState.shape === 'cone') {
+    const L = 85, r = 34, segs = 16;
+    const flatSpan = (2 * Math.PI * r) / L;
+    const coneH = Math.sqrt(L * L - r * r);
+    const curR = r + (L - r) * (1 - f);
+    const curY = coneH * f;
+    for (let i = 0; i < segs; i++) {
+      const a1 = ((i / segs) - 0.5) * (flatSpan + (2 * Math.PI - flatSpan) * f);
+      const a2 = (((i + 1) / segs) - 0.5) * (flatSpan + (2 * Math.PI - flatSpan) * f);
+      addFace([[0, -curY / 2, 0], [Math.sin(a1) * curR, curY / 2, Math.cos(a1) * curR], [Math.sin(a2) * curR, curY / 2, Math.cos(a2) * curR]], 'rgba(139,92,246,0.8)');
+    }
+    const base = [];
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      base.push([Math.sin(a) * r, curY / 2 + (1 - f) * 40, Math.cos(a) * r]);
+    }
+    addFace(base, 'rgba(56,189,248,0.8)');
+  }
+
+  polys.sort((a, b) => a.z - b.z);
+  polys.forEach(p => {
+    ctx.beginPath();
+    p.pts.forEach((pt, idx) => {
+      const px = w / 2 + pt[0], py = h / 2 + pt[1];
+      if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.fillStyle = p.color;
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
+}
+
+// ========================
+// 8. UI Views, Book, Confetti & Sync
+// ========================
+function showView(name) {
+  ['home', 'sim', 'quiz', 'result', 'book'].forEach(v => document.getElementById('view-' + v).classList.add('hidden'));
+  document.getElementById('view-' + name).classList.remove('hidden');
+  ['home', 'sim', 'book'].forEach(n => {
+    const el = document.getElementById('nav-' + n);
+    if (el) el.className = n === name ? 'py-2.5 text-indigo-700 border-b-2 border-indigo-600 bg-white' : 'py-2.5 text-slate-600';
+  });
+  if (name === 'home') renderHome();
+  if (name === 'sim') setTimeout(drawSim, 50);
+  if (name === 'book') renderBook();
+}
+
+function renderHome() {
+  document.getElementById('stat-collected').innerText = Object.keys(state.collected).length;
+  document.getElementById('stat-clears').innerText = state.clears;
+  document.getElementById('stat-weak').innerText = state.weak.length;
+  document.getElementById('btn-weak-mode').disabled = state.weak.length === 0;
+
+  document.getElementById('level-list').innerHTML = LEVELS.map(lv => {
+    const b = state.best[lv.id];
+    const stars = b ? (b.score === 10 ? '★★★' : b.score >= 8 ? '★★☆' : '★☆☆') : '☆☆☆';
+    return `<div onclick="startQuiz('${lv.id}')" class="cursor-pointer bg-white hover:bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-center justify-between shadow-sm">
+      <div class="space-y-1">
+        <span class="text-[10px] font-bold bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">${lv.tag}</span>
+        <h2 class="font-bold text-slate-800 text-base">${lv.title}</h2>
+        <p class="text-xs text-slate-500">${lv.desc}</p>
+      </div>
+      <div class="text-right shrink-0 ml-2">
+        <div class="text-amber-400 text-sm">${stars}</div>
+        <div class="text-xs text-slate-500">${b ? `${b.score}/10 (${b.time}s)` : '未挑戦'}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderBook() {
+  document.getElementById('book-grid').innerHTML = CRYSTALS.map(c => {
+    const cnt = state.collected[c.id] || 0;
+    return `<div class="border rounded-xl p-3 text-center space-y-1.5 ${cnt ? 'bg-white border-slate-200' : 'bg-slate-100 border-slate-200 opacity-50'}">
+      <div class="flex justify-center">${cnt ? crystalSVG(c, 56) : '<div class="w-14 h-14 flex items-center justify-center text-2xl">❓</div>'}</div>
+      <p class="text-xs font-bold">${cnt ? `[${c.rarity}] ${c.name}` : '？？？'}</p>
+      <p class="text-[11px] text-slate-500 leading-snug">${cnt ? c.trivia : 'クイズをクリアして解放しよう'}</p>
+    </div>`;
+  }).join('');
+}
+
+function toggleRuby() {
+  state.ruby = !state.ruby;
+  document.body.classList.toggle('ruby-off', !state.ruby);
+  document.getElementById('btn-ruby').innerText = `ルビ:${state.ruby ? 'ON' : 'OFF'}`;
+  saveState();
+}
+function toggleSound() {
+  state.sound = !state.sound;
+  document.getElementById('btn-sound').innerText = state.sound ? '🔊' : '🔇';
+  saveState();
+}
+
+function openSyncModal() {
+  document.getElementById('sync-passphrase').value = state.passphrase || '';
+  document.getElementById('sync-status').innerText = db ? '' : '※Firebase設定値が未入力のため、現在はローカル保存のみ動作します。';
+  document.getElementById('modal-sync').classList.remove('hidden');
+}
+function closeSyncModal() { document.getElementById('modal-sync').classList.add('hidden'); }
+
+async function syncCloud() {
+  const pass = document.getElementById('sync-passphrase').value.trim();
+  if (!pass) return;
+  state.passphrase = pass; saveState();
+  if (!db) { document.getElementById('sync-status').innerText = 'Firebase設定をコード内に入力すると同期できます。'; return; }
+  const status = document.getElementById('sync-status');
+  status.innerText = '同期中...';
+  try {
+    const ref = db.collection('saves').doc(pass);
+    const snap = await ref.get();
+    if (snap.exists) {
+      const d = snap.data();
+      state.clears = Math.max(state.clears, d.clears || 0);
+      for (const [k, v] of Object.entries(d.collected || {})) state.collected[k] = Math.max(state.collected[k] || 0, v);
+      for (const [k, v] of Object.entries(d.best || {})) {
+        const cur = state.best[k];
+        if (!cur || v.score > cur.score || (v.score === cur.score && v.time < cur.time)) state.best[k] = v;
+      }
+    }
+    await ref.set({ best: state.best, clears: state.clears, collected: state.collected, updatedAt: Date.now() });
+    saveState(); renderHome();
+    status.innerText = '✅ 同期が完了しました！';
+  } catch (e) { status.innerText = '❌ 同期エラー: ' + e.message; }
+}
+
+function launchConfetti() {
+  const cv = document.getElementById('confetti-canvas');
+  cv.width = window.innerWidth; cv.height = window.innerHeight;
+  const ctx = cv.getContext('2d');
+  const ps = Array.from({ length: 70 }, () => ({
+    x: Math.random() * cv.width, y: -20 - Math.random() * 100,
+    vx: (Math.random() - 0.5) * 4, vy: 2 + Math.random() * 4,
+    c: ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#38bdf8'][Math.floor(Math.random() * 5)], s: 6 + Math.random() * 6
+  }));
+  let frame = 0;
+  function anim() {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ps.forEach(p => { p.x += p.vx; p.y += p.vy; ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, p.s, p.s * 0.6); });
+    if (++frame < 120) requestAnimationFrame(anim);
+    else ctx.clearRect(0, 0, cv.width, cv.height);
+  }
+  anim();
+}
+
+// Init
+document.body.classList.toggle('ruby-off', !state.ruby);
+document.getElementById('btn-ruby').innerText = `ルビ:${state.ruby ? 'ON' : 'OFF'}`;
+document.getElementById('btn-sound').innerText = state.sound ? '🔊' : '🔇';
+initSim();
+renderHome();
+</script>
+</body>
+</html>
